@@ -40,3 +40,11 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      - name: Install Chromium
+        if: matrix.node == 24
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Exercise built game
+        if: matrix.node == 24
+        run: pnpm test:e2e --project=chromium
