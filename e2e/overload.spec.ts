@@ -64,7 +64,7 @@ test('one click, live movement and abilities, controls, telemetry and rematch', 
   await expect(panel).toContainText('Frame avg');
   await page.getByLabel('Predicted', { exact: true }).check();
   await button(page, 'Close Engineering view').click();
-  await expect(page.getByRole('table')).toBeVisible({ timeout: 36000 });
+  await expect(page.getByRole('table')).toBeVisible({ timeout: process.env.CI ? 95000 : 36000 });
   await expect(page.locator('tbody tr')).toHaveCount(6);
   await expect(page.locator('tbody')).toContainText('BOT');
   await button(page, 'Play again').click();
@@ -94,7 +94,7 @@ test('invite, refresh, common winner, reconnect and leave', async ({ page, brows
     await expect(page.locator('.possession')).toBeVisible();
     await page.keyboard.down('d');
     await guest.keyboard.down('a');
-    await expect(page.locator('.winner')).toBeVisible();
+    await expect(page.locator('.winner')).toBeVisible({ timeout: process.env.CI ? 45000 : 12000 });
     await expect(guest.locator('.winner')).toHaveText(await page.locator('.winner').innerText());
     await expect(guest.locator('tbody')).toContainText('YOU');
     await button(page, 'Play again').click();

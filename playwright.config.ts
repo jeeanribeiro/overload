@@ -1,18 +1,19 @@
 import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './e2e',
-  timeout: process.env.CI ? 120000 : 60000,
+  timeout: process.env.CI ? 180000 : 60000,
   workers: 1,
   forbidOnly: true,
-  reporter: 'list',
-  expect: { timeout: 12000 },
+  reporter: process.env.CI ? 'line' : 'list',
+  expect: { timeout: process.env.CI ? 30000 : 12000 },
   use: {
     baseURL: 'http://127.0.0.1:43219',
     viewport: { width: 1280, height: 720 },
     // Linux runners rasterize WebGL in software. Preserve CSS layout and real
     // input timings while reducing the framebuffer cost and trace screenshots.
     deviceScaleFactor: process.env.CI ? 0.3 : 1,
-    trace: { mode: 'retain-on-failure', screenshots: !process.env.CI },
+    trace: process.env.CI ? 'off' : 'retain-on-failure',
+    screenshot: 'only-on-failure',
   },
   webServer: {
     command: 'pnpm exec tsx e2e/fixture.ts',
@@ -24,8 +25,13 @@ export default defineConfig({
       name: 'chromium',
       use: {
         browserName: 'chromium',
-        channel: 'chromium',
-        launchOptions: { args: ['--enable-unsafe-swiftshader'] },
+        // The dedicated headless shell avoids the desktop compositor on CPU-only runners.
+        channel: process.env.CI ? undefined : 'chromium',
+        launchOptions: {
+          args: process.env.CI
+            ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader']
+            : ['--enable-unsafe-swiftshader'],
+        },
       },
     },
     { name: 'webkit', use: { browserName: 'webkit' } },

@@ -8,7 +8,9 @@ const server = await createGameServer({
   port: 43219,
   webDistPath: resolve('apps/web/build'),
   seed: 0,
-  roomOptions: { countdownTicks: 60, fuseTicks: 270, breakTicks: 25 },
+  // Keep production round lengths on software graphics runners. An accelerated
+  // 4.5-second round can end while two browsers are compiling their shaders.
+  roomOptions: process.env.CI ? {} : { countdownTicks: 60, fuseTicks: 270, breakTicks: 25 },
 });
 const stop = () => {
   void server.close().then(() => process.exit(0));
