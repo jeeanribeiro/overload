@@ -76,7 +76,7 @@ test('mixes a single score where supported and preserves controls in silent brow
     .poll(async () => (await probe()).cues.some((offset) => Math.abs(offset - 0.89) < 0.005))
     .toBe(true);
   await button('Game menu').click();
-  await button('Leave').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Leave', exact: true }).click();
   await expect.poll(async () => (await probe()).tracks).toEqual([0, 0, 3, 0]);
   await expect.poll(async () => (await probe()).active).toBe(1);
   expect(requests.sort()).toEqual([
