@@ -1,10 +1,14 @@
 # OVERLOAD
 
-**Pass the core before it blows.**
+**[Play OVERLOAD](https://overload-wfeo.onrender.com/) · [Ranking](https://overload-wfeo.onrender.com/ranking) · [CI](https://github.com/jeeanribeiro/overload/actions/workflows/ci.yml)**
+
+Pass the core before it blows. Dodge your friends, dash through a gap and make the last pass on a shrinking power station. Play in your browser with up to eight pilots. No account required.
+
+Choose **Create room** and **Copy link** to invite friends. Set bots to zero for a human-only match. The free host can take about a minute to wake up after inactivity. Scores last until the server restarts.
 
 ![A pilot receives the orange core between two pursuers with eight seconds left](docs/assets/gameplay.png)
 
-## Play in a minute
+## Run locally
 
 Use Node.js 24 or later, pnpm 10.29.3 and a browser with WebGL 2 and WebSockets. Run these commands from the repository root.
 
@@ -97,7 +101,7 @@ flowchart LR
 | `pnpm measure`                                       | Measure five cycles against a running local production build. Set `REPORT` to save JSON.     |
 | `pnpm --filter @overload/server soak`                | Play five full eight-seat matches over local sockets.                                        |
 
-The default mode keeps rooms and guest standings in one process. A restart clears them. The [deployment guide](docs/deployment.md) covers one-container hosting and a distributed frontend. [Connected mode](docs/connected.md) adds a Cloudflare Worker, optional Supabase sign-in, Realtime presence and PostgreSQL results. Only verified, human-only games count toward competitive standings. Each deployment still has a single game owner. Read the [measurements and validation limits](docs/verification.md) before sizing a host.
+The default mode keeps rooms and guest standings in one process. A restart clears them. The [deployment guide](docs/deployment.md) covers the live Render service, a single-container Fly deployment, a Workers alternative and the distributed frontend. [Connected mode](docs/connected.md) adds a Cloudflare Worker, optional Supabase sign-in, Realtime presence and PostgreSQL results. Only verified, human-only games count toward competitive standings. Each deployment still has a single game owner. Read the [measurements and validation limits](docs/verification.md) before sizing a host.
 
 ## Credits
 

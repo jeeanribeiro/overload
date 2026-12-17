@@ -115,8 +115,10 @@ test('a broken WebSocket resumes with the same identity', async ({ page }) => {
     const server = ws.connectToServer();
     connections++;
     drop = async () => {
-      await server.close();
+      // Notify the browser before closing the upstream route so Playwright
+      // cannot forward a final movement frame to an already closed socket.
       await ws.close();
+      await server.close();
     };
   });
   await load(page);

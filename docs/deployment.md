@@ -2,6 +2,20 @@
 
 Start with one game process. It owns admission tickets, rooms, bot decisions and resume tokens in memory. A load balancer cannot send the HTTP ticket request and the WebSocket to different owners. Multiple regions need a room directory and explicit routing before they can share a deployment.
 
+## Live guest game on Render
+
+[Play OVERLOAD](https://overload-wfeo.onrender.com/) or [check the running server](https://overload-wfeo.onrender.com/healthz). This is one free Docker web service in Virginia. It serves the game and Socket.IO on one origin. There is no account or database requirement. A new process starts with empty rooms and standings.
+
+To reproduce this deployment, choose **New Web Service** and **Public Git Repository** in Render. Use `https://github.com/jeeanribeiro/overload`, branch `main`, the repository root, Docker, one Free instance and `/healthz` as the health check. Leave the build and start command overrides empty. The container reads the port from the host and the server checks browser origins against the request host. If the proxy rewrites Host, set `WEB_ORIGIN` to the exact public HTTPS origin.
+
+With the public Git URL, verify the live commit in the Render dashboard after pushing. Use **Manual Deploy** to deploy a new revision. Allow existing matches to finish before replacing the process. Follow [Render’s free service limits](https://render.com/docs/free) when planning a session. Open the link before your friends arrive so the service can wake up.
+
+## Optional single-origin Workers deployment
+
+The root [Wrangler configuration](../wrangler.toml) packages the static client and a single SQLite-backed Durable Object. It uses the shared room manager, Socket.IO and a [WebSocketPair transport](../apps/server/worker/transport.ts). The SQLite storage class supports the free plan. The session board remains in memory. South America is a placement hint.
+
+Run `pnpm build` and `pnpm dlx wrangler@4.175.0 dev --local` from the repository root. Test a room and a reconnect on the address Wrangler prints. For a separate deployment, choose an unused name in the target account, check the account-wide [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) and [Durable Objects quotas](https://developers.cloudflare.com/durable-objects/platform/pricing/) and run `pnpm dlx wrangler@4.175.0 deploy --name YOUR_NAME`. A successful upload is insufficient to verify availability. Check the health endpoint and complete a duel. Error 1027 can affect the whole account when its daily request allowance is exhausted.
+
 ## One origin on Fly.io
 
 Choose an available app name and an HTTPS origin under your control. The [Dockerfile](../Dockerfile) builds the workspace, [packages the production server](https://pnpm.io/10.x/cli/deploy) and copies the [static SvelteKit output](https://svelte.dev/docs/kit/adapter-static) into `/app/web`. The container runs as the Node user. There are no service credentials to inject for guest play.
