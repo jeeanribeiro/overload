@@ -15,13 +15,34 @@ interface TimedSnapshot {
  */
 export class SnapshotBuffer {
   private readonly buffer: TimedSnapshot[] = [];
+  private selfId?: string;
 
   constructor(
     private readonly delayMs: number = INTERP_DELAY_MS,
     private readonly maxSize: number = 60,
   ) {}
 
-  push(snapshot: Snapshot, at: number): void {
+  get size(): number {
+    return this.buffer.length;
+  }
+
+  reset(): void {
+    this.buffer.length = 0;
+    this.selfId = undefined;
+  }
+
+  push(snapshot: Snapshot, at: number, selfId?: string): void {
+    const last = this.latest();
+    if (
+      this.selfId !== selfId ||
+      last?.matchId !== snapshot.matchId ||
+      last.roundNumber !== snapshot.roundNumber
+    ) {
+      this.reset();
+      this.selfId = selfId;
+    } else if (last.tick >= snapshot.tick) {
+      return;
+    }
     this.buffer.push({ at, snapshot });
     if (this.buffer.length > this.maxSize) this.buffer.shift();
   }

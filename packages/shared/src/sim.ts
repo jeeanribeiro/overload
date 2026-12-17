@@ -1,323 +1,469 @@
 import {
-  ARENA_HEIGHT,
-  ARENA_WIDTH,
-  BASE_SPEED,
-  COUNTDOWN_MS,
-  OBSTACLES,
+  BREAK_TICKS,
+  COUNTDOWN_TICKS,
+  FULL_ARENA,
+  MAX_PLAYERS_PER_ROOM,
+  PASS_HOLD_TICKS,
   PLAYER_COLORS,
   PLAYER_RADIUS,
-  PODIUM_MS,
-  ROUND_MS,
+  RETURN_LOCK_TICKS,
   SPAWN_POINTS,
-  SPRINT_MULTIPLIER,
-  STAMINA_DRAIN_PER_S,
-  STAMINA_MAX,
-  STAMINA_REGEN_PER_S,
-  STAMINA_SPRINT_MIN,
-  TAG_COOLDOWN_MS,
+  TICK_RATE,
 } from './constants';
+import { boundsForRound, clamp, constrain, obstaclesAt } from './arena';
+import { applyActions, move, pulse } from './movement';
 import type {
-  MovableBody,
+  Phase,
   PlayerInput,
   PodiumEntry,
-  Rect,
   RoomState,
   SimEvent,
   SimOptions,
   SimPlayer,
+  Snapshot,
   Vec2,
 } from './types';
 
 export function defaultSimOptions(): SimOptions {
   return {
-    countdownMs: COUNTDOWN_MS,
-    roundMs: ROUND_MS,
-    podiumMs: PODIUM_MS,
-    tagCooldownMs: TAG_COOLDOWN_MS,
+    countdownTicks: COUNTDOWN_TICKS,
+    fuseTicks: 0,
+    breakTicks: BREAK_TICKS,
     spawnPoints: SPAWN_POINTS,
-    obstacles: OBSTACLES,
-    rng: Math.random,
   };
 }
 
 export function createRoomState(): RoomState {
   return {
+    matchId: '',
     phase: 'waiting',
-    phaseRemainingMs: 0,
     players: {},
-    itId: null,
-    immunityRemainingMs: 0,
+    tick: 0,
+    startTick: 0,
+    deadline: 0,
+    seed: 0,
     roundNumber: 0,
+    carrierId: null,
+    passReady: 0,
+    fuseTicks: 0,
+    bounds: FULL_ARENA,
+    nextBounds: FULL_ARENA,
     podium: [],
     nextJoinOrder: 0,
+    nextEventId: 0,
+    locks: [],
   };
 }
 
 export function idleInput(): PlayerInput {
-  return { seq: 0, moveX: 0, moveY: 0, sprint: false };
+  return { seq: 0, moveX: 0, moveY: 0, actions: [] };
+}
+
+/** Stable even for numeric IDs, which JS object keys would otherwise re-order. */
+function roster(state: RoomState): SimPlayer[] {
+  return Object.values(state.players).sort((a, b) => a.joinOrder - b.joinOrder);
 }
 
 export function activePlayers(state: RoomState): SimPlayer[] {
-  return Object.values(state.players).filter((player) => !player.spectator);
+  return roster(state).filter((player) => player.alive && !player.spectator);
 }
 
-/** Players who join mid-round spectate until the next countdown. */
+function initialBody(index: number, options: SimOptions) {
+  const spawn = options.spawnPoints[index % options.spawnPoints.length] ?? { x: 100, y: 100 };
+  return {
+    x: spawn.x,
+    y: spawn.y,
+    facingX: 0,
+    facingY: 1,
+    pushX: 0,
+    pushY: 0,
+    dashUntil: 0,
+    shieldUntil: 0,
+    dashReady: 0,
+    shieldReady: 0,
+    pulseReady: 0,
+    transfers: 0,
+    lastSeq: 0,
+    lastAction: 0,
+    input: idleInput(),
+    colorIndex: index % PLAYER_COLORS.length,
+  };
+}
+
+/** A full seat is assigned only when the host starts or a public bot is replaced. */
 export function addPlayer(
   state: RoomState,
   id: string,
   nickname: string,
   options: SimOptions,
+  skin = 0,
+  bot = false,
 ): SimPlayer {
   const joinOrder = state.nextJoinOrder++;
-  const spawn = options.spawnPoints[joinOrder % options.spawnPoints.length] ?? { x: 100, y: 100 };
+  const spectator = state.phase !== 'waiting';
   const player: SimPlayer = {
     id,
     nickname,
-    colorIndex: joinOrder % PLAYER_COLORS.length,
-    x: spawn.x,
-    y: spawn.y,
-    stamina: STAMINA_MAX,
-    sprinting: false,
-    spectator: state.phase === 'playing' || state.phase === 'podium',
-    scoreMs: 0,
-    input: idleInput(),
-    lastSeq: 0,
+    skin,
+    bot,
     joinOrder,
+    spectator,
+    alive: !spectator,
+    connected: true,
+    ...initialBody(joinOrder, options),
   };
   state.players[id] = player;
   return player;
 }
 
-export function removePlayer(state: RoomState, id: string): void {
-  const player = state.players[id];
-  if (!player) return;
-  delete state.players[id];
-  if (state.itId === id) {
-    // Hand "it" to the nearest remaining active player so the round can continue.
-    const remaining = activePlayers(state);
-    let nearest: SimPlayer | null = null;
-    let nearestD2 = Infinity;
-    for (const candidate of remaining) {
-      const dx = candidate.x - player.x;
-      const dy = candidate.y - player.y;
-      const d2 = dx * dx + dy * dy;
-      if (d2 < nearestD2) {
-        nearestD2 = d2;
-        nearest = candidate;
-      }
-    }
-    state.itId = nearest ? nearest.id : null;
+export function replaceBot(
+  state: RoomState,
+  botId: string,
+  id: string,
+  nickname: string,
+  skin: number,
+): SimPlayer | null {
+  const bot = state.players[botId];
+  if (state.phase !== 'countdown' || !bot?.bot || !bot.alive || state.players[id]) return null;
+  const pilot = { ...bot, id, nickname, skin, bot: false };
+  delete state.players[botId];
+  state.players[id] = pilot;
+  return pilot;
+}
+
+function event(state: RoomState, type: SimEvent['type'], player?: SimPlayer): SimEvent {
+  return {
+    id: ++state.nextEventId,
+    tick: state.tick,
+    type,
+    playerId: player?.id ?? '',
+    x: player?.x ?? 0,
+    y: player?.y ?? 0,
+  };
+}
+
+function transition(state: RoomState, phase: Phase, ticks: number): SimEvent {
+  state.phase = phase;
+  state.deadline = state.tick + ticks;
+  return { ...event(state, 'phase'), phase };
+}
+
+function resetPilots(state: RoomState, options: SimOptions): void {
+  // Prefer humans on a rematch even if they arrived as spectators after the bots.
+  const entrants = roster(state).sort((a, b) => Number(a.bot) - Number(b.bot));
+  let slot = 0;
+  for (const player of entrants) {
+    player.alive = player.connected && slot < MAX_PLAYERS_PER_ROOM;
+    player.spectator = !player.alive;
+    Object.assign(player, initialBody(player.alive ? slot++ : 0, options));
   }
 }
 
-export function clampMagnitude(x: number, y: number): Vec2 {
-  const magnitude = Math.hypot(x, y);
-  if (magnitude <= 1) return { x, y };
-  return { x: x / magnitude, y: y / magnitude };
-}
+export function startMatch(
+  state: RoomState,
+  matchId: string,
+  seed: number,
+  options: SimOptions,
+): SimEvent[] {
+  const count = Math.min(
+    Object.values(state.players).filter((p) => p.connected).length,
+    MAX_PLAYERS_PER_ROOM,
+  );
+  if (count < 2 || (state.phase !== 'waiting' && state.phase !== 'podium')) return [];
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-/**
- * Push a circle out of a rectangle. Returns the corrected center, or null if
- * there is no overlap.
- */
-export function resolveCircleRect(x: number, y: number, radius: number, rect: Rect): Vec2 | null {
-  const closestX = clamp(x, rect.x, rect.x + rect.w);
-  const closestY = clamp(y, rect.y, rect.y + rect.h);
-  const dx = x - closestX;
-  const dy = y - closestY;
-  const d2 = dx * dx + dy * dy;
-  if (d2 >= radius * radius) return null;
-  if (d2 > 0) {
-    const distance = Math.sqrt(d2);
-    const push = (radius - distance) / distance;
-    return { x: x + dx * push, y: y + dy * push };
-  }
-  // Center is inside the rect: exit through the face with the least penetration.
-  const left = x - rect.x;
-  const right = rect.x + rect.w - x;
-  const top = y - rect.y;
-  const bottom = rect.y + rect.h - y;
-  const least = Math.min(left, right, top, bottom);
-  if (least === left) return { x: rect.x - radius, y };
-  if (least === right) return { x: rect.x + rect.w + radius, y };
-  if (least === top) return { x, y: rect.y - radius };
-  return { x, y: rect.y + rect.h + radius };
-}
-
-/**
- * Integrate one body for dtMs using its current input. Deterministic and pure
- * with respect to its arguments — the exact same code runs on the server (as
- * the authority) and on the client (as the prediction).
- */
-export function stepBody(body: MovableBody, dtMs: number, obstacles: readonly Rect[]): void {
-  const dt = dtMs / 1000;
-  const move = clampMagnitude(body.input.moveX, body.input.moveY);
-  const moving = move.x !== 0 || move.y !== 0;
-
-  if (body.input.sprint && moving) {
-    body.sprinting = body.sprinting ? body.stamina > 0 : body.stamina >= STAMINA_SPRINT_MIN;
-  } else {
-    body.sprinting = false;
-  }
-  if (body.sprinting) {
-    body.stamina = Math.max(0, body.stamina - STAMINA_DRAIN_PER_S * dt);
-  } else {
-    body.stamina = Math.min(STAMINA_MAX, body.stamina + STAMINA_REGEN_PER_S * dt);
-  }
-
-  const speed = BASE_SPEED * (body.sprinting ? SPRINT_MULTIPLIER : 1);
-  body.x += move.x * speed * dt;
-  body.y += move.y * speed * dt;
-
-  body.x = clamp(body.x, PLAYER_RADIUS, ARENA_WIDTH - PLAYER_RADIUS);
-  body.y = clamp(body.y, PLAYER_RADIUS, ARENA_HEIGHT - PLAYER_RADIUS);
-  for (const rect of obstacles) {
-    const resolved = resolveCircleRect(body.x, body.y, PLAYER_RADIUS, rect);
-    if (resolved) {
-      body.x = resolved.x;
-      body.y = resolved.y;
-    }
-  }
-}
-
-function computePodium(state: RoomState): PodiumEntry[] {
-  return activePlayers(state)
-    .slice()
-    .sort((a, b) => b.scoreMs - a.scoreMs)
-    .map((player) => ({
-      id: player.id,
-      nickname: player.nickname,
-      colorIndex: player.colorIndex,
-      scoreMs: player.scoreMs,
-    }));
-}
-
-function startCountdown(state: RoomState, options: SimOptions, events: SimEvent[]): void {
-  state.phase = 'countdown';
-  state.phaseRemainingMs = options.countdownMs;
-  state.roundNumber += 1;
+  state.matchId = matchId;
+  state.nextEventId = 0;
+  state.seed = seed;
+  state.tick = 0;
+  state.startTick = options.countdownTicks;
   state.podium = [];
-  const players = Object.values(state.players).sort((a, b) => a.joinOrder - b.joinOrder);
-  players.forEach((player, index) => {
-    player.spectator = false;
-    const spawn = options.spawnPoints[index % options.spawnPoints.length];
-    if (spawn) {
-      player.x = spawn.x;
-      player.y = spawn.y;
-    }
-    player.stamina = STAMINA_MAX;
-    player.sprinting = false;
-    player.scoreMs = 0;
-  });
-  const chosen = players[Math.floor(options.rng() * players.length)];
-  state.itId = chosen ? chosen.id : null;
-  state.immunityRemainingMs = 0;
-  events.push({ type: 'phase', phase: 'countdown' });
+  state.locks = [];
+  state.carrierId = null;
+  state.passReady = 0;
+  state.roundNumber = 1;
+  state.bounds = FULL_ARENA;
+  state.nextBounds = count > 2 ? boundsForRound(2) : FULL_ARENA;
+  state.fuseTicks = options.fuseTicks || Math.round(clamp(66 / (count - 1), 9, 22) * TICK_RATE);
+  resetPilots(state, options);
+  return [transition(state, 'countdown', options.countdownTicks)];
 }
 
-function backToWaiting(state: RoomState, events: SimEvent[]): void {
-  state.phase = 'waiting';
-  state.phaseRemainingMs = 0;
-  state.itId = null;
-  state.immunityRemainingMs = 0;
-  events.push({ type: 'phase', phase: 'waiting' });
+/** Small integer mixer. No mutable global RNG shared by independent rooms or bots. */
+export function seededUnit(seed: number, index: number): number {
+  let h = (seed + Math.imul(index, 0x9e3779b9)) | 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function beginRound(state: RoomState, players: SimPlayer[], options: SimOptions): SimEvent {
+  const connected = players.filter((player) => player.connected);
+  const index = Math.floor(seededUnit(state.seed, state.roundNumber - 1) * connected.length);
+  state.carrierId = connected[index]!.id;
+  state.passReady = state.tick;
+  state.bounds = boundsForRound(state.roundNumber);
+  state.nextBounds = players.length > 2 ? boundsForRound(state.roundNumber + 1) : state.bounds;
+  state.locks = [];
+  const walls = options.obstacles ?? obstaclesAt(state.tick, state.bounds);
+  for (const player of players) {
+    constrain(player, state.bounds, walls);
+    player.input = idleInput();
+    player.pushX = player.pushY = 0;
+  }
+  return transition(state, 'playing', state.fuseTicks);
+}
+
+function result(
+  state: RoomState,
+  player: SimPlayer,
+  place: number,
+  abandoned: boolean,
+): PodiumEntry {
+  const { id, nickname, skin, colorIndex, bot, transfers } = player;
+  return {
+    id,
+    nickname,
+    skin,
+    colorIndex,
+    bot,
+    transfers,
+    place,
+    abandoned,
+    survivalTicks: Math.max(0, state.tick - state.startTick),
+  };
+}
+
+function eliminate(state: RoomState, player: SimPlayer, abandoned: boolean): SimEvent {
+  state.podium.unshift(result(state, player, activePlayers(state).length, abandoned));
+  player.alive = false;
+  if (state.carrierId === player.id) state.carrierId = null;
+  return event(state, 'elimination', player);
+}
+
+function distanceSq(a: Vec2, b: Vec2): number {
+  return (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+}
+
+const reachSq = (2 * PLAYER_RADIUS) ** 2;
+
+function lockPair(state: RoomState, source: SimPlayer, target: SimPlayer): void {
+  state.passReady = state.tick + PASS_HOLD_TICKS;
+  state.locks = state.locks.filter(
+    ({ a, b }) => !((a === source.id && b === target.id) || (a === target.id && b === source.id)),
+  );
+  state.locks.push({
+    a: source.id,
+    b: target.id,
+    until: state.tick + RETURN_LOCK_TICKS,
+    separated: distanceSq(source, target) > reachSq,
+  });
+}
+
+/** A connection interruption releases the core without resetting the fuse or scoring a pass. */
+export function disconnectPlayer(state: RoomState, id: string): SimEvent[] {
+  const player = state.players[id];
+  if (!player || !player.connected) return [];
+  player.connected = false;
+  player.input = idleInput();
+  if (state.carrierId !== id) return [];
+  const connected = activePlayers(state).filter((other) => other.connected);
+  const candidates = connected.filter((other) => other.shieldUntil <= state.tick);
+  const replacement = (candidates.length ? candidates : connected).sort(
+    (a, b) => distanceSq(a, player) - distanceSq(b, player),
+  )[0];
+  state.carrierId = replacement?.id ?? null;
+  if (replacement) lockPair(state, player, replacement);
+  return replacement ? [{ ...event(state, 'transfer', player), targetId: replacement.id }] : [];
+}
+
+export function removePlayer(state: RoomState, id: string): SimEvent[] {
+  const player = state.players[id];
+  if (!player) return [];
+  const events = disconnectPlayer(state, id);
+  if (player.alive && state.phase !== 'waiting' && state.phase !== 'podium') {
+    events.push(eliminate(state, player, true));
+  }
+  delete state.players[id];
+  return events;
+}
+
+/** Settle once, after all departures for this step have been applied. */
+function settle(
+  state: RoomState,
+  players: SimPlayer[],
+  events: SimEvent[],
+  options: SimOptions,
+): boolean {
+  const connected = players.filter((player) => player.connected);
+  if (connected.length > 1) return false;
+  state.carrierId = null;
+  const winner = connected[0];
+  if (!winner || state.phase === 'countdown') {
+    state.matchId = '';
+    state.podium = [];
+    state.locks = [];
+    state.startTick = 0;
+    state.passReady = 0;
+    state.fuseTicks = 0;
+    state.roundNumber = 0;
+    state.bounds = FULL_ARENA;
+    state.nextBounds = FULL_ARENA;
+    resetPilots(state, options);
+    events.push(transition(state, 'waiting', 0));
+    return true;
+  }
+  for (const player of players) {
+    if (!player.connected) events.push(eliminate(state, player, true));
+  }
+  state.podium.unshift(result(state, winner, 1, false));
+  events.push(transition(state, 'podium', 0));
+  return true;
+}
+
+/** Minimize squared relative distance over the tick to catch grazing dash contacts. */
+function sweptContact(a: SimPlayer, b: SimPlayer, a0: Vec2, b0: Vec2): boolean {
+  const x = a0.x - b0.x;
+  const y = a0.y - b0.y;
+  const dx = a.x - b.x - x;
+  const dy = a.y - b.y - y;
+  const speedSq = dx * dx + dy * dy;
+  if (!speedSq) return false;
+  const t = clamp(-(x * dx + y * dy) / speedSq, 0, 1);
+  return (x + t * dx) ** 2 + (y + t * dy) ** 2 <= reachSq;
+}
+
+function transfer(
+  state: RoomState,
+  players: SimPlayer[],
+  prior: Vec2[] | null,
+  events: SimEvent[],
+): void {
+  state.locks = state.locks.filter((lock) => {
+    const a = state.players[lock.a];
+    const b = state.players[lock.b];
+    if (!a?.alive || !b?.alive) return false;
+    if (distanceSq(a, b) > reachSq) lock.separated = true;
+    return !lock.separated || state.tick < lock.until;
+  });
+  const source = state.carrierId && state.players[state.carrierId];
+  if (!source || state.tick < state.passReady) return;
+
+  const start = prior?.[players.indexOf(source)];
+  let target: SimPlayer | undefined;
+  let best = Infinity;
+  for (let i = 0; i < players.length; i++) {
+    const candidate = players[i]!;
+    if (candidate === source || candidate.shieldUntil > state.tick) continue;
+    const d2 = distanceSq(source, candidate);
+    // Keep the first joiner at equal distance.
+    if (d2 >= best) continue;
+    const fast = source.dashUntil > state.tick || candidate.dashUntil > state.tick;
+    if (
+      d2 > reachSq &&
+      !(fast && prior && start && sweptContact(source, candidate, start, prior[i]!))
+    )
+      continue;
+    if (
+      state.locks.some(
+        ({ a, b }) =>
+          (source.id === a && candidate.id === b) || (source.id === b && candidate.id === a),
+      )
+    )
+      continue;
+    target = candidate;
+    best = d2;
+  }
+  if (!target) return;
+  lockPair(state, source, target);
+  source.transfers++;
+  state.carrierId = target.id;
+  events.push({ ...event(state, 'transfer', source), targetId: target.id });
 }
 
 /**
- * Advance the authoritative room simulation by dtMs. Pure with respect to its
- * inputs (mutates `state`, returns the events that happened this step).
- *
- * Phases: waiting -> countdown -> playing -> podium -> countdown | waiting.
+ * One authoritative step. Actions, then movement against the next rail position,
+ * then one transfer, then the clock. A last-tick pass ejects the recipient.
  */
-export function stepRoom(state: RoomState, dtMs: number, options: SimOptions): SimEvent[] {
+export function stepRoom(state: RoomState, options: SimOptions): SimEvent[] {
   const events: SimEvent[] = [];
-  const active = activePlayers(state);
-
-  switch (state.phase) {
-    case 'waiting': {
-      for (const player of active) stepBody(player, dtMs, options.obstacles);
-      if (active.length >= 2) startCountdown(state, options, events);
-      break;
+  if (state.phase === 'waiting' || state.phase === 'podium') {
+    state.tick++;
+    return events;
+  }
+  const players = activePlayers(state);
+  if (settle(state, players, events, options)) {
+    state.tick++;
+    return events;
+  }
+  const walls = options.obstacles ?? obstaclesAt(state.tick + 1, state.bounds);
+  if (state.phase !== 'playing') {
+    state.tick++;
+    for (const player of players) constrain(player, state.bounds, walls);
+    if (state.tick >= state.deadline) {
+      if (state.phase === 'break') state.roundNumber++;
+      events.push(beginRound(state, players, options));
     }
-
-    case 'countdown': {
-      // Players are frozen on their spawn points until the round starts.
-      state.phaseRemainingMs -= dtMs;
-      if (Object.keys(state.players).length < 2) {
-        backToWaiting(state, events);
-        break;
-      }
-      if (state.phaseRemainingMs <= 0) {
-        state.phase = 'playing';
-        state.phaseRemainingMs = options.roundMs;
-        state.immunityRemainingMs = options.tagCooldownMs;
-        events.push({ type: 'phase', phase: 'playing' });
-      }
-      break;
-    }
-
-    case 'playing': {
-      if (active.length < 2) {
-        backToWaiting(state, events);
-        break;
-      }
-      for (const player of active) stepBody(player, dtMs, options.obstacles);
-
-      // Score = time spent NOT being "it".
-      for (const player of active) {
-        if (player.id !== state.itId) player.scoreMs += dtMs;
-      }
-
-      state.immunityRemainingMs = Math.max(0, state.immunityRemainingMs - dtMs);
-      const chaser = state.itId ? state.players[state.itId] : undefined;
-      if (chaser && state.immunityRemainingMs <= 0) {
-        for (const player of active) {
-          if (player.id === chaser.id) continue;
-          const dx = player.x - chaser.x;
-          const dy = player.y - chaser.y;
-          const reach = PLAYER_RADIUS * 2;
-          if (dx * dx + dy * dy <= reach * reach) {
-            events.push({
-              type: 'tag',
-              oldItId: chaser.id,
-              newItId: player.id,
-              x: (player.x + chaser.x) / 2,
-              y: (player.y + chaser.y) / 2,
-            });
-            state.itId = player.id;
-            state.immunityRemainingMs = options.tagCooldownMs;
-            break;
-          }
-        }
-      }
-
-      state.phaseRemainingMs -= dtMs;
-      if (state.phaseRemainingMs <= 0) {
-        state.phase = 'podium';
-        state.phaseRemainingMs = options.podiumMs;
-        state.podium = computePodium(state);
-        state.itId = null;
-        events.push({ type: 'phase', phase: 'podium' });
-      }
-      break;
-    }
-
-    case 'podium': {
-      state.phaseRemainingMs -= dtMs;
-      if (state.phaseRemainingMs <= 0) {
-        if (Object.keys(state.players).length >= 2) {
-          startCountdown(state, options, events);
-        } else {
-          backToWaiting(state, events);
-        }
-      }
-      break;
-    }
+    return events;
   }
 
+  // A whole group may disappear and resume between two ticks. Preserve the fuse.
+  if (!state.carrierId) state.carrierId = players.find((player) => player.connected)!.id;
+  for (const player of players) {
+    applyActions(player, player.input, state.tick, (ability, accepted) => {
+      if (accepted && ability === 'pulse') {
+        pulse(player, players, options.obstacles ?? obstaclesAt(state.tick, state.bounds));
+      }
+      events.push({ ...event(state, accepted ? ability : 'rejected', player), ability });
+    });
+  }
+  const prior = players.some((player) => player.dashUntil > state.tick)
+    ? players.map(({ x, y }) => ({ x, y }))
+    : null;
+  for (const player of players) move(player, player.input, state.tick, state.bounds, walls);
+  transfer(state, players, prior, events);
+  state.tick++;
+  if (state.tick >= state.deadline) {
+    const carrier = state.players[state.carrierId]!;
+    events.push(eliminate(state, carrier, !carrier.connected));
+    if (!settle(state, activePlayers(state), events, options)) {
+      events.push(transition(state, 'break', options.breakTicks));
+    }
+  }
   return events;
+}
+
+export function createSnapshot(
+  state: RoomState,
+  context: Pick<Snapshot, 'hostId' | 'public' | 'tickRate' | 'events'>,
+): Snapshot {
+  const {
+    matchId,
+    tick,
+    phase,
+    deadline,
+    roundNumber,
+    carrierId,
+    passReady,
+    fuseTicks,
+    bounds,
+    nextBounds,
+    podium,
+  } = state;
+  return {
+    ...context,
+    v: 1,
+    matchId,
+    tick,
+    phase,
+    deadline,
+    roundNumber,
+    carrierId,
+    passReady,
+    fuseTicks,
+    bounds,
+    nextBounds,
+    podium: [...podium],
+    events: [...context.events],
+    players: roster(state).map(({ input: _input, joinOrder: _order, ...fields }) => fields),
+  };
 }

@@ -1,3 +1,4 @@
+import svelte from 'eslint-plugin-svelte';
 import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
 import globals from 'globals';
@@ -5,7 +6,17 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', 'docs/**', '**/*.min.js'],
+    ignores: [
+      '**/.wrangler/**',
+      '**/dist/**',
+      '**/build/**',
+      '**/.svelte-kit/**',
+      'playwright-report/**',
+      'test-results/**',
+      '**/node_modules/**',
+      'docs/**',
+      '**/*.min.js',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
@@ -27,12 +38,19 @@ export default tseslint.config(
     extends: [tseslint.configs.disableTypeChecked],
   },
   {
-    files: ['apps/web/**'],
+    files: ['apps/web/**', 'scripts/measure.mjs'],
     languageOptions: { globals: { ...globals.browser } },
   },
   {
     files: ['apps/server/**', 'scripts/**', '**/*.config.{js,ts,mjs}'],
     languageOptions: { globals: { ...globals.node } },
+  },
+  ...svelte.configs.recommended,
+  {
+    files: ['**/*.svelte'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { parserOptions: { parser: tseslint.parser } },
+    rules: { 'svelte/require-each-key': 'off' },
   },
   prettier,
 );

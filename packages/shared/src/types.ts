@@ -3,119 +3,116 @@ export interface Vec2 {
   y: number;
 }
 
-export interface Rect {
-  x: number;
-  y: number;
+export interface Rect extends Vec2 {
   w: number;
   h: number;
 }
 
-export type Phase = 'waiting' | 'countdown' | 'playing' | 'podium';
+export type Phase = 'waiting' | 'countdown' | 'playing' | 'break' | 'podium';
 
-/** A single input sample: unit-clamped move vector plus sprint intent. */
+export type Ability = 'dash' | 'shield' | 'pulse';
+
+export interface Action {
+  /** Strictly increasing per pilot within a match. Retries keep the same ID. */
+  id: number;
+  kind: Ability;
+}
+
 export interface PlayerInput {
   seq: number;
   moveX: number;
   moveY: number;
-  sprint: boolean;
+  actions: Action[];
 }
 
-/** The minimal player shape the movement integrator needs (used for both sim and client prediction). */
-export interface MovableBody {
-  x: number;
-  y: number;
-  stamina: number;
-  sprinting: boolean;
-  input: PlayerInput;
-}
-
-export interface SimPlayer extends MovableBody {
+interface Pilot {
   id: string;
   nickname: string;
   colorIndex: number;
+  skin: number;
+  bot: boolean;
+  transfers: number;
+}
+
+/** Everything needed by stepBody, including the direction locked in by a dash. */
+export interface PlayerSnapshot extends Pilot, Vec2 {
+  connected: boolean;
   spectator: boolean;
-  scoreMs: number;
+  alive: boolean;
   lastSeq: number;
+  lastAction: number;
+  dashReady: number;
+  shieldReady: number;
+  pulseReady: number;
+  dashUntil: number;
+  shieldUntil: number;
+  facingX: number;
+  facingY: number;
+  pushX: number;
+  pushY: number;
+}
+
+export interface SimPlayer extends PlayerSnapshot {
+  input: PlayerInput;
   joinOrder: number;
 }
 
-export interface PodiumEntry {
-  id: string;
-  nickname: string;
-  colorIndex: number;
-  scoreMs: number;
+export interface PodiumEntry extends Pilot {
+  place: number;
+  survivalTicks: number;
+  abandoned: boolean;
 }
 
-export interface RoomState {
-  phase: Phase;
-  phaseRemainingMs: number;
-  players: Record<string, SimPlayer>;
-  /** id of the current chaser, or null outside rounds. */
-  itId: string | null;
-  /** While > 0 the chaser cannot tag (grace period after a tag / round start). */
-  immunityRemainingMs: number;
-  roundNumber: number;
-  podium: PodiumEntry[];
-  nextJoinOrder: number;
+export interface SimEvent extends Vec2 {
+  id: number;
+  tick: number;
+  type: 'transfer' | 'elimination' | 'rejected' | 'phase' | Ability;
+  /** Source for transfers, otherwise the subject. Empty for phase transitions. */
+  playerId: string;
+  targetId?: string;
+  ability?: Ability;
+  phase?: Phase;
 }
-
-export type SimEvent =
-  | { type: 'phase'; phase: Phase }
-  | { type: 'tag'; oldItId: string; newItId: string; x: number; y: number };
 
 export interface SimOptions {
-  countdownMs: number;
-  roundMs: number;
-  podiumMs: number;
-  tagCooldownMs: number;
+  countdownTicks: number;
+  /** Zero selects the standard length based on initial player count. */
+  fuseTicks: number;
+  breakTicks: number;
   spawnPoints: readonly Vec2[];
-  obstacles: readonly Rect[];
-  rng: () => number;
+  /** Override collision geometry in deterministic fixtures. */
+  obstacles?: readonly Rect[];
 }
 
-/** Wire format: per-player state inside a snapshot. */
-export interface PlayerSnapshot {
-  id: string;
-  nickname: string;
-  colorIndex: number;
-  x: number;
-  y: number;
-  stamina: number;
-  sprinting: boolean;
-  spectator: boolean;
-  scoreMs: number;
-}
-
-/** Wire format: authoritative world state broadcast ~20 times per second. */
-export interface Snapshot {
+interface World {
+  matchId: string;
   tick: number;
   phase: Phase;
-  phaseRemainingMs: number;
+  deadline: number;
   roundNumber: number;
-  itId: string | null;
-  immunityMs: number;
-  players: PlayerSnapshot[];
+  carrierId: string | null;
+  passReady: number;
+  fuseTicks: number;
+  bounds: Rect;
+  nextBounds: Rect;
   podium: PodiumEntry[];
-  /** Sequence number of the recipient's last input the server has applied (for reconciliation). */
-  lastSeq: number;
 }
 
-export interface TagBroadcast {
-  oldItId: string;
-  newItId: string;
-  x: number;
-  y: number;
+export interface RoomState extends World {
+  players: Record<string, SimPlayer>;
+  seed: number;
+  startTick: number;
+  nextJoinOrder: number;
+  nextEventId: number;
+  /** Transfer pairs stay locked until both a timeout and separation. */
+  locks: { a: string; b: string; until: number; separated: boolean }[];
 }
 
-export type JoinResult =
-  { ok: true; roomCode: string; selfId: string } | { ok: false; error: string };
-
-export interface ServerToClientEvents {
-  snapshot: (snapshot: Snapshot) => void;
-  tag: (event: TagBroadcast) => void;
-}
-
-export interface ClientToServerEvents {
-  join: (message: unknown, ack: (result: JoinResult) => void) => void;
-  input: (message: unknown) => void;
+export interface Snapshot extends World {
+  v: 1;
+  players: PlayerSnapshot[];
+  hostId: string;
+  public: boolean;
+  tickRate: number | null;
+  events: SimEvent[];
 }

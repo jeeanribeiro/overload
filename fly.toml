@@ -1,11 +1,8 @@
-# fly.io configuration — deploy with:  fly launch --copy-config  (or fly deploy)
-# Socket.IO needs sticky sessions when scaling beyond one machine; a single
-# machine (the default here) needs no extra configuration.
-
-app = "tag-game"
+# Supply an available name with --app. Keep one game machine per deployment.
 primary_region = "gru"
 
 [build]
+  dockerfile = "Dockerfile"
 
 [http_service]
   internal_port = 8080
@@ -17,8 +14,10 @@ primary_region = "gru"
   [[http_service.checks]]
     interval = "30s"
     timeout = "5s"
+    grace_period = "10s"
     method = "GET"
     path = "/healthz"
 
 [[vm]]
   size = "shared-cpu-1x"
+  memory = "512mb"

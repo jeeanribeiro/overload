@@ -1,0 +1,17 @@
+{
+  "name": "@overload/edge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "esbuild src/index.ts --bundle --format=esm --target=es2022 --outfile=dist/index.js --minify"
+  },
+  "dependencies": {
+    "@overload/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3"
+  }
+}

@@ -1,125 +1,74 @@
-// Captures a real mid-chase gameplay screenshot for the README.
-// Spawns the built server, connects three Chromium pages with distinct
-// nicknames, lets them play for a bit and screenshots the first page.
-//
-// Prereq: pnpm build   (server dist + web dist must exist)
-// Usage:  node scripts/screenshot.mjs
-
+// Capture real matches from the built app with standard controls and timings.
+// Set CAPTURE_DIR to keep an alternate take outside the repository.
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright';
-
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = 43155;
-const BASE = `http://localhost:${PORT}`;
-const OUT = resolve(root, 'docs/assets/gameplay.png');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function waitForServer(url, attempts = 50) {
-  for (let i = 0; i < attempts; i++) {
-    try {
-      const response = await fetch(url);
-      if (response.ok) return;
-    } catch {
-      // not up yet
-    }
-    await sleep(100);
+const out = resolve(process.env.CAPTURE_DIR ?? 'docs/assets');
+const base = 'http://127.0.0.1:43155';
+mkdirSync(out, { recursive: true });
+const server = spawn(process.execPath, ['apps/server/dist/index.js'], {
+  env: {
+    ...process.env,
+    PORT: '43155',
+    HOST: '127.0.0.1',
+    OVERLOAD_MODE: 'simple',
+    WEB_ORIGIN: base,
+  },
+  stdio: 'inherit',
+});
+let browser;
+try {
+  for (let i = 0; i < 100; i++) {
+    if (server.exitCode !== null) throw Error('Could not start local game');
+    if (
+      await fetch(base + '/healthz')
+        .then((r) => r.ok)
+        .catch(() => false)
+    )
+      break;
+    await wait(100);
   }
-  throw new Error(`Server did not come up at ${url}`);
-}
-
-async function main() {
-  mkdirSync(dirname(OUT), { recursive: true });
-
-  const server = spawn(process.execPath, ['apps/server/dist/index.js'], {
-    cwd: root,
-    env: { ...process.env, PORT: String(PORT) },
-    stdio: 'inherit',
+  browser = await chromium.launch({ channel: 'chromium', args: ['--enable-unsafe-swiftshader'] });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.on('pageerror', (e) => {
+    console.error(e);
+    process.exitCode = 1;
   });
-
-  const browser = await chromium.launch();
-  try {
-    await waitForServer(`${BASE}/healthz`);
-
-    const context = await browser.newContext({
-      viewport: { width: 1440, height: 810 },
-      deviceScaleFactor: 2,
-    });
-
-    // Player 1 creates the room.
-    const ada = await context.newPage();
-    await ada.goto(BASE);
-    await ada.fill('#nickname', 'Ada');
-    await ada.click('#btn-create');
-    await ada.waitForSelector('#menu.hidden', { state: 'attached' });
-    const roomCode = (await ada.textContent('#room-code'))?.trim();
-    if (!roomCode) throw new Error('No room code shown');
-    console.log(`Room ${roomCode} created`);
-
-    // Two more players join with the code.
-    const others = [];
-    for (const nickname of ['Bo', 'Chip']) {
-      const page = await context.newPage();
-      await page.goto(BASE);
-      await page.fill('#nickname', nickname);
-      await page.fill('#code', roomCode);
-      await page.click('#btn-join');
-      await page.waitForSelector('#menu.hidden', { state: 'attached' });
-      others.push(page);
-    }
-    const [bo, chip] = others;
-
-    // Countdown (3 s) runs; wait for GO, then steer everyone (around the
-    // obstacles) toward a meeting point at ~(860, 620) so the shot catches a
-    // real chase right as the start immunity drains.
-    // Spawns: Ada (200,200), Bo (1400,700), Chip (1400,200).
-    await sleep(3400);
-    await ada.bringToFront();
-
-    // Ada sprints: straight down, then right across the lower corridor.
-    await ada.keyboard.down('Shift');
-    await ada.keyboard.down('s');
-    // Bo dips under the right obstacle, crosses, then comes back up.
-    await bo.keyboard.down('s');
-    // Chip drops a touch, then runs the top corridor and descends.
-    await chip.keyboard.down('a');
-    await chip.keyboard.down('s');
-
-    await sleep(150);
-    await bo.keyboard.up('s');
-    await bo.keyboard.down('a');
-    await sleep(50);
-    await chip.keyboard.up('s');
-    await sleep(940); // t≈1.14 s: Ada reaches y≈620
-    await ada.keyboard.up('s');
-    await ada.keyboard.down('d');
-    await sleep(840); // t≈1.98 s: Bo has cleared the bottom-right corridor
-    await bo.keyboard.up('a');
-    await bo.keyboard.down('w');
-    await sleep(250); // t≈2.23 s: Chip turns down toward the pack
-    await chip.keyboard.up('a');
-    await chip.keyboard.down('s');
-    await sleep(250); // t≈2.48 s: Bo is back up at y≈620, cuts left
-    await bo.keyboard.up('w');
-    await bo.keyboard.down('a');
-
-    for (const [index, delay] of [
-      [1, 250],
-      [2, 300],
-      [3, 300],
-    ]) {
-      await sleep(delay);
-      const file = OUT.replace(/\.png$/, `-${index}.png`);
-      await ada.screenshot({ path: file });
-      console.log(`Captured ${file}`);
-    }
-  } finally {
-    await browser.close();
-    server.kill();
-  }
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const capture = (name) => page.screenshot({ path: resolve(out, name + '.png') });
+  await page.goto(base);
+  await button('Play now').waitFor();
+  await wait(450);
+  await capture('menu');
+  await button('Play now').click();
+  await page.locator('.possession').waitFor();
+  await page.keyboard.down('d');
+  await wait(540);
+  await page.keyboard.press('Space');
+  await wait(410);
+  await page.keyboard.up('d');
+  await page.keyboard.down('s');
+  await wait(190);
+  await page.keyboard.press('q');
+  await wait(220);
+  await capture('gameplay');
+  await page.keyboard.up('s');
+  await button('Engineering view').click();
+  await page.getByLabel('Bounds & walls').check();
+  await page.getByLabel('Last received').check();
+  await page.getByLabel('Predicted', { exact: true }).check();
+  await page.keyboard.down('a');
+  await wait(600);
+  await capture('engineering');
+  await page.keyboard.up('a');
+  await button('Close Engineering view').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await wait(450);
+  await capture('mobile');
+  console.log('Saved four live screenshots to', out);
+} finally {
+  await browser?.close();
+  server.kill();
 }
-
-await main();

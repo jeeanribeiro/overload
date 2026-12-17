@@ -3,3 +3,9 @@ node_modules/
 pnpm-lock.yaml
 docs/assets/
 CHANGELOG.md
+
+.svelte-kit/
+build/
+playwright-report/
+test-results/
+.wrangler/

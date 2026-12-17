@@ -1,9 +1,9 @@
 {
-  "name": "tag-game",
+  "name": "overload",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Multiplayer tag with an authoritative Socket.IO server — client interpolation, rooms, mobile controls",
+  "description": "OVERLOAD • Multiplayer survival in a floating power station",
   "author": "Jean Ribeiro <contact@jeanribeiro.dev>",
   "license": "MIT",
   "packageManager": "pnpm@10.29.3",
@@ -11,28 +11,34 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @tag-game/server --filter @tag-game/web dev",
+    "dev": "pnpm --parallel --filter @overload/server --filter @overload/web dev",
     "build": "pnpm -r build",
     "start": "node apps/server/dist/index.js",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && tsc --noEmit",
     "test": "vitest run",
-    "screenshot": "node scripts/screenshot.mjs"
+    "measure": "node scripts/measure.mjs",
+    "screenshot": "node scripts/screenshot.mjs",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.61.1",
-    "@types/node": "^24.10.1",
-    "eslint": "10.7.0",
+    "@types/node": "^24.19.5",
+    "eslint": "10.17.0",
     "eslint-config-prettier": "10.1.8",
-    "globals": "^17.7.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "globals": "^17.15.0",
     "playwright": "1.61.1",
     "prettier": "3.9.5",
-    "typescript": "5.9.3",
-    "typescript-eslint": "8.64.0",
-    "vitest": "4.1.10"
+    "prettier-plugin-svelte": "^3.5.2",
+    "svelte": "5.61.1",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "4.1.12"
   },
   "pnpm": {
     "overrides": {

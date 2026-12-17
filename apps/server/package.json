@@ -1,9 +1,9 @@
 {
-  "name": "@tag-game/server",
+  "name": "@overload/server",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Authoritative tag-game server: 60 Hz fixed-timestep simulation, 20 Hz snapshots, rooms with join codes",
+  "description": "Authoritative OVERLOAD game server",
   "main": "dist/index.js",
   "files": [
     "dist"
@@ -12,20 +12,26 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsup",
     "start": "node dist/index.js",
-    "typecheck": "tsc --noEmit"
+    "soak": "node --expose-gc --import tsx scripts/soak.ts",
+    "typecheck": "tsc --noEmit && tsc -p worker"
   },
   "dependencies": {
-    "@tag-game/shared": "workspace:*",
-    "express": "5.2.1",
-    "socket.io": "4.8.3",
-    "zod": "4.4.3"
+    "@overload/shared": "workspace:*",
+    "express": "5.3.0",
+    "pg": "8.23.1",
+    "socket.io": "4.8.4",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/express": "^5.0.5",
-    "@types/node": "^24.10.1",
-    "socket.io-client": "4.8.3",
+    "@cloudflare/workers-types": "5.20261216.1",
+    "@electric-sql/pglite": "0.6.3",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.5",
+    "@types/pg": "8.23.1",
+    "engine.io": "6.6.13",
+    "socket.io-client": "4.8.4",
     "tsup": "8.5.1",
-    "tsx": "^4.23.1",
-    "typescript": "5.9.3"
+    "tsx": "4.23.16",
+    "typescript": "6.0.3"
   }
 }

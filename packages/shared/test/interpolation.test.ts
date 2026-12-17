@@ -1,32 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { SnapshotBuffer } from '../src/index';
-import type { PlayerSnapshot, Snapshot } from '../src/index';
+import {
+  SnapshotBuffer,
+  addPlayer,
+  createRoomState,
+  createSnapshot,
+  defaultSimOptions,
+} from '../src/index';
+import type { Snapshot } from '../src/index';
 
 function snapshotAt(tick: number, x: number, y: number): Snapshot {
-  const player: PlayerSnapshot = {
-    id: 'p1',
-    nickname: 'P1',
-    colorIndex: 0,
-    x,
-    y,
-    stamina: 100,
-    sprinting: false,
-    spectator: false,
-    scoreMs: 0,
-  };
-  return {
-    tick,
-    phase: 'playing',
-    phaseRemainingMs: 60_000,
-    roundNumber: 1,
-    itId: null,
-    immunityMs: 0,
-    players: [player],
-    podium: [],
-    lastSeq: 0,
-  };
+  const state = createRoomState();
+  const player = addPlayer(state, 'p1', 'P1', defaultSimOptions());
+  Object.assign(player, { x, y });
+  state.tick = tick;
+  return createSnapshot(state, { hostId: 'p1', public: false, tickRate: null, events: [] });
 }
-
 describe('SnapshotBuffer', () => {
   it('returns nothing when empty', () => {
     const buffer = new SnapshotBuffer(100);
@@ -79,5 +67,36 @@ describe('SnapshotBuffer', () => {
     expect(buffer.latest()!.tick).toBe(9);
     // Oldest retained snapshot is tick 7 (at=1350): sampling far in the past clamps to it.
     expect(buffer.sample(0).get('p1')).toEqual({ x: 70, y: 0 });
+  });
+});
+
+describe('SnapshotBuffer lifecycle', () => {
+  it('resets when the match, local pilot or round changes, even if ticks overlap', () => {
+    const buffer = new SnapshotBuffer();
+    const frame = snapshotAt(100, 80, 90);
+    buffer.push(frame, 1000, 'p1');
+    buffer.push({ ...frame, tick: 101 }, 1050, 'p1');
+    expect(buffer.size).toBe(2);
+    buffer.push({ ...frame, matchId: 'next', tick: 0 }, 1100, 'p1');
+    expect(buffer.size).toBe(1);
+    expect(buffer.latest()?.tick).toBe(0);
+    buffer.push({ ...frame, matchId: 'next' }, 1150, 'p2');
+    expect(buffer.size).toBe(1);
+    expect(buffer.latest()?.tick).toBe(100);
+    buffer.push({ ...frame, matchId: 'next', roundNumber: 2 }, 1200, 'p2');
+    expect(buffer.size).toBe(1);
+    expect(buffer.latest()?.roundNumber).toBe(2);
+    buffer.reset();
+    expect(buffer.size).toBe(0);
+    expect(buffer.sample(1200).size).toBe(0);
+  });
+
+  it('ignores duplicate and out of order ticks', () => {
+    const buffer = new SnapshotBuffer();
+    buffer.push(snapshotAt(2, 15, 20), 1000);
+    buffer.push(snapshotAt(2, 0, 0), 1001);
+    buffer.push(snapshotAt(1, 0, 0), 1050);
+    expect(buffer.size).toBe(1);
+    expect(buffer.sample(1100).get('p1')).toEqual({ x: 15, y: 20 });
   });
 });

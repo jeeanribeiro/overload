@@ -23,3 +23,9 @@ coverage/
 # Playwright
 test-results/
 playwright-report/
+
+.svelte-kit/
+build/
+!.env.example
+.wrangler/
+.dev.vars*

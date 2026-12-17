@@ -1,23 +1,35 @@
 {
-  "name": "@tag-game/web",
+  "name": "@overload/web",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Canvas client for tag-game: rAF render loop, snapshot interpolation, client-side prediction",
+  "description": "OVERLOAD • Multiplayer survival in a floating power station",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "prepare": "svelte-kit sync"
   },
   "dependencies": {
-    "@tag-game/shared": "workspace:*",
-    "socket.io-client": "4.8.3"
+    "@fontsource-variable/nunito": "5.3.1",
+    "@fontsource/lilita-one": "5.3.1",
+    "@supabase/supabase-js": "2.120.1",
+    "@overload/shared": "workspace:*",
+    "socket.io-client": "4.8.4",
+    "three": "0.187.0"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "4.3.3",
-    "tailwindcss": "4.3.3",
-    "typescript": "5.9.3",
-    "vite": "8.1.5"
+    "@sveltejs/adapter-static": "4.0.1",
+    "@sveltejs/kit": "3.5.3",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/three": "0.187.0",
+    "svelte": "5.61.1",
+    "svelte-check": "^4.8.1",
+    "typescript": "6.0.3",
+    "vite": "8.4.4"
+  },
+  "imports": {
+    "#lib/*": "./src/lib/*"
   }
 }

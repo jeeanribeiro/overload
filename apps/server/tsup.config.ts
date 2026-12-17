@@ -9,5 +9,5 @@ export default defineConfig({
   clean: true,
   // Bundle the shared workspace package (it ships as TypeScript source);
   // real dependencies stay external and come from node_modules.
-  noExternal: [/^@tag-game\//],
+  noExternal: [/^@overload\//],
 });

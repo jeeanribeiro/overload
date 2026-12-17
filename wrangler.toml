@@ -1,0 +1,23 @@
+# Single-origin guest deployment. The separate connected gateway lives in apps/edge.
+name = "overload"
+main = "apps/server/worker/index.ts"
+compatibility_date = "2026-09-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[build]
+command = "node scripts/prepare-worker.mjs"
+
+[assets]
+directory = "./apps/web/build"
+binding = "ASSETS"
+html_handling = "none"
+
+[[durable_objects.bindings]]
+name = "ARENA"
+class_name = "Arena"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Arena"]

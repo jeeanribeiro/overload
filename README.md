@@ -1,157 +1,104 @@
-# tag-game
+# OVERLOAD
 
-Multiplayer tag in the browser with an **authoritative Socket.IO server** — rooms with join
-codes, 60 Hz server simulation, client prediction, snapshot interpolation and mobile touch
-controls.
+**Pass the core before it blows.**
 
-[![CI](https://github.com/jeeanribeiro/tag-game/actions/workflows/ci.yml/badge.svg)](https://github.com/jeeanribeiro/tag-game/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![A pilot receives the orange core between two pursuers with eight seconds left](docs/assets/gameplay.png)
 
-![Mid-chase gameplay: Ada has just tagged Bo — tag flash, red chaser glow and the cooldown ring are visible, and the scoreboard shows time-survived scores](docs/assets/gameplay.png)
+## Play in a minute
 
-_A real round, captured mid-tag: the white flash is the tag landing on Bo, the red ring is the
-chaser glow, and the thin arc is his tag cooldown draining. Score is the time you spend NOT
-being "it"._
+Use Node.js 24 or later, pnpm 10.29.3 and a browser with WebGL 2 and WebSockets. Run these commands from the repository root.
 
-## Features
-
-- **Authoritative server** — clients send key state only; position, speed, stamina, collisions
-  and tags are computed exclusively on the server at a fixed 60 Hz timestep.
-- **Rooms with join codes** — create a room, share the 4-letter code (or the `#CODE` link).
-- **Client prediction + reconciliation** — your own movement is instant; the server ack replays
-  unconfirmed inputs so corrections are invisible in normal play.
-- **Snapshot interpolation** — remote players render ~100 ms in the past, interpolated between
-  20 Hz snapshots; no extrapolation, so packet loss never causes overshoot.
-- **Sprint stamina** — hold Shift/Space to sprint; stamina drains and regenerates server-side
-  (this mechanic replaces a space-bar speed _hack_ that shipped in the original client).
-- **Rounds, scores, podium** — 90-second rounds, score = time not being "it", podium screen
-  between rounds, spectator mode for mid-round joiners.
-- **Game feel** — chaser glow, tag flash + screen shake, cooldown arc, dark arena, obstacles.
-- **Mobile** — dynamic-origin touch joystick plus a sprint button.
-- **Legible anti-cheat** — zod-validated messages, token-bucket input rate limiting, bounded
-  input queues. Editing client state in devtools moves pixels, not the game.
-
-## Quickstart
-
-Requires Node >= 24 and pnpm.
-
-```bash
-git clone https://github.com/jeeanribeiro/tag-game.git
-cd tag-game
-pnpm install
-pnpm build
-pnpm start          # serves the game on http://localhost:3000
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-Open two browser tabs, create a room in one, join with the code in the other.
+Open [localhost:5173](http://localhost:5173) and hit **Play now**. You get a callsign and a spot in a six-pilot public match. Players can join a compatible countdown and bots fill the remaining seats. You can play the whole game without an account, database or cloud service.
 
-## Architecture
+For the production build, stop the dev processes, run `pnpm build` and then `pnpm start`. Open [localhost:3000](http://localhost:3000). This runs the game server and static site on one port.
 
-pnpm workspace with one simulation shared by both sides:
+### Bring a friend
+
+1. Choose **Create room**. Pick your pilot and change your name if you like.
+2. Use **Copy link** and open it in a second tab, or choose **Join room** there and type the four letters. Invites use `/room/ABCD`. Older `/#ABCD` links also work while the room exists.
+3. Choose zero bots for a duel, or add bots for up to eight pilots. The host selects **Start match**. Late arrivals can watch and switch targets.
+4. After the final ejection, compare survival times and passes. The host can start a rematch. **Invite friends** opens a private room after public play.
+
+Loopback links work on the computer running the game. To play on another device, both players need a reachable address for the same server. See the [hosting guide](docs/deployment.md).
+
+<img src="docs/assets/menu.png" width="660" alt="Bolt cradling the unstable core above the floating power station"> <img src="docs/assets/mobile.png" width="190" alt="Touch controls during a shield and pulse in an eight-pilot match">
+
+## How to survive
+
+Follow the turquoise ring under **You**. If you see orange rings, a triangle and **You have the core!**, chase another pilot and touch them. The clock keeps running through every pass. Whoever holds the core at zero gets ejected. The floor retracts, the survivors get a fresh fuse and the last pilot standing wins.
+
+| Action    | Keyboard       | Touch            | Effect                                                     |
+| --------- | -------------- | ---------------- | ---------------------------------------------------------- |
+| Move      | WASD or arrows | Drag on the left | Steer relative to the camera.                              |
+| Dash      | Space          | Double arrow     | Burst for 150 ms along the last heading. Recharges in 3 s. |
+| Shield    | Q              | Shield           | Block incoming passes for 1 s. Recharges in 8 s.           |
+| Pulse     | E              | Wave             | Push nearby pilots away. Recharges in 6 s.                 |
+| Game menu | Escape         | Menu icon        | Change sound and motion settings or leave. Play continues. |
+
+A shield cannot drop a core you already carry. Cover stops a pulse. After a pass the same pair must separate and wait 650 ms to swap again. A short 150 ms hold keeps handoffs readable in a crowd. A last-tick pass can still save you. [Read the exact order of play and bot balance results](docs/simulation.md).
+
+## Soundtrack
+
+Your first click, tap or key press enables audio. **Cloud Dock** plays in the menu and lobby. **Relay Rush** uses the countdown as its drum pickup. When a round ends, the music briefly softens as the floor drops away. Listen for the upward zip when you pass the core and a descending magnetic snap when you catch it.
+
+Set **Master volume**, **Music** and **Effects** independently in Settings or the in-game menu. Mute leaves your mix intact. A hidden tab stops playing. The [audio engine](apps/web/src/lib/game/audio.ts) schedules local MP3s through Web Audio, with no external service at runtime. The game remains playable without sound.
+
+## See the network at work
+
+Open **Engineering view** from the title screen or the pulse-trace button during play. F3 and Shift+I also toggle it. Move, enable **Predicted**, **Last received** and **Corrections**, then dash around the moving barrier. The two rings can differ even when prediction is accurate. The server sample is older. The error reading compares positions for the same acknowledged input.
+
+![Engineering view displaying measured rates, collider outlines, predicted and confirmed positions](docs/assets/engineering.png)
+
+The panel separates target rates from observations. Missing samples show a dash. The frame figures describe scene intervals. In a solo development match, add 80 or 160 ms of round-trip latency to see how pending input changes. The delay is local and switches off when another human joins.
+
+## How a frame reaches the screen
 
 ```mermaid
 flowchart LR
-    subgraph browser [apps/web — canvas client]
-        Input[input.ts<br>keyboard + touch joystick]
-        Pred[prediction.ts<br>60 Hz fixed-step prediction<br>+ input replay reconciliation]
-        Interp[SnapshotBuffer<br>interpolates remotes ~100 ms back]
-        Draw[renderer.ts<br>rAF, DPR-aware canvas]
-    end
-
-    subgraph shared [packages/shared]
-        Sim[sim.ts<br>stepBody / stepRoom<br>movement, stamina, tags, phases]
-        Proto[protocol.ts<br>zod message schemas]
-    end
-
-    subgraph server [apps/server — authority]
-        Gate[zod validation<br>+ rate limiting]
-        Room[Room: 60 Hz fixed timestep<br>20 Hz snapshot broadcast]
-        Mgr[RoomManager<br>join codes]
-    end
-
-    Input -->|"input {seq, move, sprint} · 60/s"| Gate
-    Gate --> Room
-    Room -->|"snapshot + per-player input ack · 20/s"| Pred
-    Room -->|snapshots| Interp
-    Pred --> Draw
-    Interp --> Draw
-    Sim -.same code.- Pred
-    Sim -.same code.- Room
-    Proto -.validates.- Gate
+  UI["Keyboard or touch"] --> I["Sequence + direction + action IDs"]
+  I --> P["Predict locally at 60 Hz"]
+  I -->|Socket.IO| S["Node room at 60 Hz"]
+  B["Bot decisions at 6 Hz"] --> S
+  S -->|Every third tick| N["20 Hz snapshot + acknowledgements"]
+  N --> R["Restore confirmed pilot"]
+  P --> Q["Pending inputs"]
+  Q -->|Discard acknowledged inputs| R
+  R --> J["Replay with shared movement"]
+  N --> H["Remote samples buffered by 100 ms"]
+  J --> F["RenderView at display cadence"]
+  H --> F
+  F --> T["Three.js scene"]
+  N --> U["Small Svelte HUD model"]
 ```
 
-- `packages/shared` — deterministic simulation core (movement integration, circle-vs-rect
-  obstacle resolution, sprint stamina with hysteresis, tag + cooldown rules, the round phase
-  machine) plus the zod wire schemas. Pure functions, unit-tested in isolation.
-- `apps/server` — Express 5 + Socket.IO 4. Each room runs a fixed-timestep loop (an
-  accumulator turns wall time into exact 16.67 ms steps) and broadcasts a snapshot every third
-  tick. Empty rooms are garbage-collected.
-- `apps/web` — Vite + TypeScript canvas client. No framework: a rAF loop, a snapshot buffer,
-  a predictor and DOM overlays (Tailwind) for menu/HUD/podium.
+- **Rules.** The [shared TypeScript simulation](packages/shared/src/sim.ts) uses integer ticks. At 60 Hz a dash spans nine steps, enough to resolve fast movement against a moving barrier. [Server rooms](apps/server/src/room.ts) broadcast every third tick to reduce traffic. A 100 ms interpolation delay leaves two snapshot intervals for uneven arrivals.
+- **Transport.** A validated `POST /api/match` returns a single-use ticket and destination. The browser connects directly to Node. Movement can expire. Button presses have IDs, bounded retries and server deduplication. Only Node decides possession, cooldowns and results. [Prediction](apps/web/src/lib/game/prediction.ts) reuses the movement integrator and never replays sound or particles.
+- **Presentation.** [Svelte 5 and SvelteKit](apps/web/src/lib/ui/Game.svelte) own navigation, dialogs and accessible controls. A browser-only [session](apps/web/src/lib/game/session.ts) owns input, buffers, audio, animation frames and the renderer. It passes a small HUD model to Svelte. The [Three.js scene](apps/web/src/lib/render/) projects the same 2D collision map onto XZ. Height, joints and ejection arcs use Y. [Art and performance notes](docs/art.md) explain the cameras and shared geometry.
+- **Lifetime.** Seats and sockets are separate. A broken connection gets a rotating resume credential and a 12-second grace window. The core is reassigned immediately. An explicit exit releases the seat. Once the last human leaves or expires, the server drops the room, timer, bots and queues. The browser reuses the scene across rounds and disposes resources when the session ends.
 
-## Netcode notes
+### From Tag Game to OVERLOAD
 
-**Why an authoritative server?** The original version of this game trusted the client with its
-own position _and speed_ — holding space set `speed = 20` in client code, and teleporting was a
-one-line devtools edit. The rewrite inverts the trust: the only thing a client can say is
-"my keys look like this" (`{seq, moveX, moveY, sprint}`, magnitude clamped to 1, zod-validated,
-rate-limited). Everything observable — position, speed, stamina, tags, scores — is computed by
-the server at **60 Hz** and broadcast at **20 Hz**.
+[Tag Game](https://github.com/jeeanribeiro/overload/tree/1b53bb9f994d1ea2d9a85715890bdf3d4e1478e4) scored time spent avoiding the tagger on a 2D canvas. OVERLOAD keeps the authoritative room loop, shared movement, input history and remote interpolation. A timed core, shrinking arena, server bots and elimination rounds replace the old score race. The interface now uses SvelteKit with original articulated robots, a modular station and a two-track score with spatial effects.
 
-**Why does local movement still feel instant?** The client runs the _same_ `stepBody` function
-the server runs, at the same 60 Hz fixed timestep, and stamps each input with a sequence
-number. Snapshots carry the last sequence number the server applied for you; the client rewinds
-to the server's state and replays the inputs the server hasn't seen yet. Corrections only
-become visible when the server actively disagrees (e.g. you were pushed out of an obstacle).
+## Development and deployment
 
-**Why interpolation instead of extrapolation for remote players?** Remote players render
-~**100 ms** in the past, interpolated between the two snapshots that bracket the render time.
-Extrapolation guesses ahead and visibly overshoots whenever a player turns or a packet drops;
-a small interpolation delay is imperceptible in a chase game and always shows positions that
-actually happened. When the buffer runs dry the newest position is simply held.
+| Command                                              | Purpose                                                                                      |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `pnpm lint` · `pnpm format:check` · `pnpm typecheck` | Check source, Svelte components and workspace types.                                         |
+| `pnpm test`                                          | Run deterministic rules, scene, real socket and embedded PostgreSQL tests.                   |
+| `pnpm exec playwright install chromium webkit`       | Install browsers for local testing.                                                          |
+| `pnpm test:e2e`                                      | Exercise the built app with the test-only server on port 43219. Run `pnpm build` first.      |
+| `pnpm screenshot`                                    | Capture four live views of the build. Set `CAPTURE_DIR` to keep the published images intact. |
+| `pnpm measure`                                       | Measure five cycles against a running local production build. Set `REPORT` to save JSON.     |
+| `pnpm --filter @overload/server soak`                | Play five full eight-seat matches over local sockets.                                        |
 
-**Rates:** 60 Hz simulation, 20 Hz snapshots, ~100 ms interpolation delay, inputs sent at
-60/s (one per predicted tick), input queue bounded at 8 per player, token bucket at 90
-inputs/s sustained.
+The default mode keeps rooms and guest standings in one process. A restart clears them. The [deployment guide](docs/deployment.md) covers one-container hosting and a distributed frontend. [Connected mode](docs/connected.md) adds a Cloudflare Worker, optional Supabase sign-in, Realtime presence and PostgreSQL results. Only verified, human-only games count toward competitive standings. Each deployment still has a single game owner. Read the [measurements and validation limits](docs/verification.md) before sizing a host.
 
-## Development
+## Credits
 
-```bash
-pnpm dev          # server (tsx watch, :3000) + client (Vite, :5173, proxies /socket.io)
-pnpm test         # vitest: shared unit tests + server integration tests
-pnpm lint         # eslint 10 flat config, type-checked rules
-pnpm typecheck    # tsc --noEmit in every package
-pnpm build        # web dist + bundled server dist
-pnpm screenshot   # rebuilds the README screenshot with 3 Playwright pages
-```
-
-The integration test spins up the real server and drives two socket.io clients through a full
-tag exchange (A tags B, B tags A back after the cooldown), and verifies malformed/out-of-range
-inputs are dropped.
-
-## Deploy
-
-Single service: the Node server serves the built client and speaks WebSocket on the same port.
-
-```bash
-docker build -t tag-game .
-docker run -p 8080:8080 tag-game
-```
-
-A `fly.toml` is included — `fly launch --copy-config` deploys it as-is (health check on
-`/healthz`). One machine is enough; scale-out requires sticky sessions for Socket.IO.
-
-## Roadmap
-
-- [ ] Power-ups (speed pad, freeze)
-- [ ] Round-end stats (distance run, closest escape)
-- [ ] Configurable round length / arena per room
-- [ ] Server-browser list for public rooms
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Issues and PRs welcome.
-
-## License
-
-[MIT](LICENSE) © Jean Ribeiro
+Code under [MIT](LICENSE) © Jean Ribeiro. The station, robots, SVG mark, icons and audio were made for OVERLOAD. The music and effects in `apps/web/static/audio` are separate game assets. The code license does not grant standalone redistribution rights for those recordings. [Lilita One](apps/web/static/lilita-one-license.txt) and [Nunito](apps/web/static/nunito-license.txt) are served locally through Fontsource under the SIL Open Font License. The web build includes third-party dependency notices in `third-party-licenses.txt`.

@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/room/:code", "destination": "/200.html" },
+    { "source": "/ranking", "destination": "/200.html" }
+  ]
+}

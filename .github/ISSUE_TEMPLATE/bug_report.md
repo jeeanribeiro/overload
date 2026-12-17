@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Something broke — a desync, a crash, a wrong tag
+about: Something broke — a desync, a crash, a missed core transfer
 title: ''
 labels: bug
 assignees: ''
@@ -24,4 +24,4 @@ What you expected instead.
 - Self-hosted or a deployed instance? Node version if self-hosted:
 
 **Screenshots / console output**
-If applicable.
+Remove login links, private room codes, session credentials and personal details before posting.

@@ -1,33 +1,25 @@
-# Contributing
+# Contributing to OVERLOAD
 
-Thanks for taking an interest in tag-game!
+Use Node.js 24+ and the pnpm version pinned in the root manifest. Run `pnpm install --frozen-lockfile` and `pnpm dev` from the workspace root. The [README](README.md) explains solo play, room invites and diagnostics.
 
-## Setup
+## Before opening a pull request
 
-```bash
-pnpm install
-pnpm dev        # game server on :3000, Vite client on :5173
-```
-
-Node >= 24 and pnpm are required (`corepack enable` gives you the pinned pnpm).
-
-## Before you open a PR
-
-All of these must pass — CI runs the same commands:
-
-```bash
+```sh
 pnpm lint
 pnpm format:check
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm exec playwright install chromium webkit
+pnpm test:e2e
 ```
 
-## Guidelines
+CI checks Node 24 and 26 and runs Chromium on Node 24. For visual changes, include a real desktop and touch capture. Use `CAPTURE_DIR` with `pnpm screenshot` to avoid replacing the README images.
 
-- Gameplay rules belong in `packages/shared` (pure, deterministic, unit-tested), not in the
-  server or client. The server must stay the single authority: never trust a client-supplied
-  position, speed or timer.
-- Keep messages zod-validated. New client->server messages need a schema in
-  `packages/shared/src/protocol.ts` and a test in `packages/shared/test/protocol.test.ts`.
-- Use conventional commit messages (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
+## Design boundaries
+
+- Keep deterministic rules and collision geometry in `packages/shared`. Add a regression test with a stable seed. Only the room owner decides positions, deadlines and results.
+- Update versioned schemas in `packages/shared/src/protocol.ts` with their tests and consumers. Keep queues bounded. Use the test fixture for accelerated clocks.
+- Separate display effects from prediction. Check a rematch, a reconnect and a return to the menu for stale listeners or duplicated effects.
+- Keep secrets out of client builds, logs, links and fixtures. Test changes to the database with multiple identities and a repeated result.
+- Use conventional commit messages such as `feat: add a pilot skin` or `fix: reset interpolation on rematch`.
