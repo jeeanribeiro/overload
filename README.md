@@ -1,6 +1,6 @@
 # OVERLOAD
 
-**[Play OVERLOAD](https://overload-wfeo.onrender.com/) · [Ranking](https://overload-wfeo.onrender.com/ranking) · [CI](https://github.com/jeeanribeiro/overload/actions/workflows/ci.yml)**
+**[Play OVERLOAD](https://overload.jeanribeiro.dev/) · [Ranking](https://overload.jeanribeiro.dev/ranking) · [CI](https://github.com/jeeanribeiro/overload/actions/workflows/ci.yml)**
 
 Pass the core before it blows. Dodge your friends, dash through a gap and make the last pass on a shrinking power station. Play in your browser with up to eight pilots. No account required.
 

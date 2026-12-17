@@ -4,9 +4,13 @@ Start with one game process. It owns admission tickets, rooms, bot decisions and
 
 ## Live guest game on Render
 
-[Play OVERLOAD](https://overload-wfeo.onrender.com/) or [check the running server](https://overload-wfeo.onrender.com/healthz). This is one free Docker web service in Virginia. It serves the game and Socket.IO on one origin. There is no account or database requirement. A new process starts with empty rooms and standings.
+[Play OVERLOAD](https://overload.jeanribeiro.dev/) or [check the running server](https://overload.jeanribeiro.dev/healthz). This is one free Docker web service in Virginia. It serves the game and Socket.IO on one origin. There is no account or database requirement. A new process starts with empty rooms and standings.
+
+The [Render URL](https://overload-wfeo.onrender.com/) remains available as a fallback. Both addresses reach the same game process. Open the game on the domain you want to share before copying an invitation. The room link uses the current browser origin.
 
 To reproduce this deployment, choose **New Web Service** and **Public Git Repository** in Render. Use `https://github.com/jeeanribeiro/overload`, branch `main`, the repository root, Docker, one Free instance and `/healthz` as the health check. Leave the build and start command overrides empty. The container reads the port from the host and the server checks browser origins against the request host. If the proxy rewrites Host, set `WEB_ORIGIN` to the exact public HTTPS origin.
+
+For a custom hostname, register it on the web service first. Add one DNS-only CNAME for the game subdomain pointing to the service hostname. Wait for Render to verify the domain and issue its certificate. Check `/healthz` and open a room invitation in a second browser before sharing the address. See [Render’s Cloudflare DNS guide](https://render.com/docs/configure-cloudflare-dns).
 
 With the public Git URL, verify the live commit in the Render dashboard after pushing. Use **Manual Deploy** to deploy a new revision. Allow existing matches to finish before replacing the process. Follow [Render’s free service limits](https://render.com/docs/free) when planning a session. Open the link before your friends arrive so the service can wake up.
 

@@ -60,4 +60,6 @@ The SQL tests exercise separate identities, denied reads and writes, duplicate r
 
 Render built the Alpine container from `71eb68f` and served both the site and Socket.IO over HTTPS. Two independent Chrome profiles completed a private duel with zero bots on the public service. They opened the invitation directly, reloaded the guest, recovered the same seats after a WebSocket interruption and saw identical podiums. Dash, Shield, Pulse and transfers appeared in server events. A rematch started and both players left cleanly. The client recorded 60 Hz, 141.7 ms round-trip time and 1.23 s to recover in this run. These observations describe one connection to Virginia.
 
+The same duel and recovery checks passed on [overload.jeanribeiro.dev](https://overload.jeanribeiro.dev/) over HTTPS and secure WebSockets. The isolated Chrome profiles used a public DNS answer while a local resolver still cached an earlier lookup. With touch emulation, one pilot and seven bots filled a room. Copying the invitation preserved the custom hostname and room code. The game continued through rotation, and quick play worked after leaving the room.
+
 The alternative all-in-one Worker passed the same two-player test in local workerd. Its public deployment returned Cloudflare error 1027 on a day when the account's request quota was exhausted. The live link uses Render.
